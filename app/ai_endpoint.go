@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -94,4 +95,28 @@ func bodyExcerpt(s string) string {
 		s = s[:cut] + "…"
 	}
 	return s
+}
+
+// aiHTTPClient sends the provider requests. Go's default client follows a
+// 301/302/303 by repeating the POST as a GET without the body, which is what
+// a proxy's "http to https" or "add a slash" redirect triggers; the answer is
+// then a web page. Such a redirect is reported with its target instead. A
+// 307/308 keeps method and body and is followed on the same host only, so
+// the API key never travels to another one.
+var aiHTTPClient = &http.Client{CheckRedirect: checkAIRedirect}
+
+func checkAIRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) == 0 {
+		return nil
+	}
+	status := 0
+	if req.Response != nil {
+		status = req.Response.StatusCode
+	}
+	from := via[len(via)-1].URL
+	sameHost := req.URL.Host == from.Host && req.URL.Scheme == from.Scheme
+	if (status == http.StatusTemporaryRedirect || status == http.StatusPermanentRedirect) && sameHost && len(via) < 5 {
+		return nil
+	}
+	return errors.New("the AI endpoint redirects to " + req.URL.Redacted() + " (status " + fmt.Sprint(status) + "); enter that address as the endpoint")
 }

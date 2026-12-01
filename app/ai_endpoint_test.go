@@ -100,3 +100,36 @@ func TestNonJSONAnswerKeepsStatusAndExcerpt(t *testing.T) {
 		t.Fatalf("valid JSON rejected: %v", err)
 	}
 }
+
+func TestRedirectIsReportedNotFollowedAsGET(t *testing.T) {
+	var methods []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods = append(methods, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/old/v1/chat/completions":
+			http.Redirect(w, r, "/new/v1/chat/completions", http.StatusMovedPermanently)
+		case "/keep/v1/chat/completions":
+			http.Redirect(w, r, "/new/v1/chat/completions", http.StatusPermanentRedirect)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"pong"}}]}`))
+		}
+	}))
+	defer srv.Close()
+
+	a := &App{}
+	_, err := a.callOpenAIChatCompletions(context.Background(), AISettings{BaseURL: srv.URL + "/old/v1/chat/completions", Model: "m"}, "ping")
+	if err == nil || !strings.Contains(err.Error(), "redirects to") || !strings.Contains(err.Error(), "/new/v1/chat/completions") || !strings.Contains(err.Error(), "301") {
+		t.Fatalf("a 301 must be reported with its target, got %v", err)
+	}
+	if len(methods) != 1 {
+		t.Fatalf("the redirect was followed: %v", methods)
+	}
+	out, err := a.callOpenAIChatCompletions(context.Background(), AISettings{BaseURL: srv.URL + "/keep/v1/chat/completions", Model: "m"}, "ping")
+	if err != nil || out != "pong" {
+		t.Fatalf("a 308 on the same host keeps the POST: %q, %v", out, err)
+	}
+	if last := methods[len(methods)-1]; last != "POST /new/v1/chat/completions" {
+		t.Fatalf("last request was %q", last)
+	}
+}

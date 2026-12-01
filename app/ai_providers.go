@@ -193,7 +193,7 @@ func (a *App) callAnthropic(ctx context.Context, settings AISettings, input stri
 	req.Header.Set("anthropic-version", anthropicVersionHeader)
 	req.Header.Set("content-type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aiHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("Anthropic request failed: %w", err)
 	}
@@ -278,7 +278,7 @@ func (a *App) callOpenAIChatCompletions(ctx context.Context, settings AISettings
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aiHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("chat request failed: %w", err)
 	}
