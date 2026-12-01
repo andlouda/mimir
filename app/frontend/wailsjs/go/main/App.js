@@ -766,6 +766,10 @@ export function UnlockSecretsFIDO(arg1) {
   return window['go']['main']['App']['UnlockSecretsFIDO'](arg1);
 }
 
+export function TestAISettingsJSON(arg1) {
+  return window['go']['main']['App']['TestAISettingsJSON'](arg1);
+}
+
 export function UpdateAISettingsJSON(arg1) {
   return window['go']['main']['App']['UpdateAISettingsJSON'](arg1);
 }

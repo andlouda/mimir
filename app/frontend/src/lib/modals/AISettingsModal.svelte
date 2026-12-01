@@ -15,6 +15,26 @@
   export let onProviderChange = () => {};
   export let onUseDevOpsExample = () => {};
   export let onClearApiKey = () => {};
+  export let onTest = null;        // async () => result of the connection test
+
+  let testing = false;
+  let testResult = null;
+  // A result describes the values it was run with; once they change it no
+  // longer says anything about what is in the dialog.
+  let testedWith = '';
+  $: testKey = JSON.stringify([settings.provider, settings.model, settings.baseUrl, settings.apiKey, settings.apiKeyHeader, settings.clearApiKey]);
+  $: if (testResult && testKey !== testedWith) testResult = null;
+
+  async function runTest() {
+    if (!onTest || testing) return;
+    testing = true;
+    testResult = null;
+    const key = testKey;
+    const result = await onTest();
+    testing = false;
+    testedWith = key;
+    testResult = result;
+  }
 
   $: currentProvider = providers.find((p) => p.id === settings.provider) || null;
   $: showApiKey = !currentProvider || currentProvider.supportsApiKey !== false;
@@ -86,6 +106,23 @@
           <input type="text" autocomplete="off" spellcheck="false" bind:value={settings.apiKeyHeader} placeholder={$t('aiSettings.apiKeyHeaderPlaceholder')} />
           <span class="field-hint">{$t('aiSettings.apiKeyHeaderHint')}</span>
         </label>
+      {/if}
+      {#if onTest}
+        <div class="template-prompt-field ai-test-row">
+          <button type="button" class="modal-secondary-button" on:click={runTest} disabled={testing}>
+            {testing ? $t('aiSettings.testRunning') : $t('aiSettings.test')}
+          </button>
+          <span class="field-hint">{$t('aiSettings.testHint')}</span>
+          {#if testResult}
+            <div class="ai-test-result" class:ok={testResult.ok} class:failed={!testResult.ok} role="status">
+              <strong>{testResult.ok ? $t('aiSettings.testOk', { ms: testResult.durationMs }) : $t('aiSettings.testFailed')}</strong>
+              {#if testResult.ok && testResult.reply}<div>{$t('aiSettings.testReply')}: {testResult.reply}</div>{/if}
+              {#if !testResult.ok && testResult.error}<div class="ai-test-error">{testResult.error === 'unavailable' ? $t('aiSettings.testUnavailable') : testResult.error}</div>{/if}
+              {#if testResult.endpoint}<div>{$t('aiSettings.testEndpoint')}: <code>{testResult.endpoint}</code></div>{/if}
+              {#if testResult.endpoint}<div>{$t('aiSettings.testKey')}: {testResult.keySent ? testResult.keyHeader : $t('aiSettings.testNoKey')}</div>{/if}
+            </div>
+          {/if}
+        </div>
       {/if}
       <div class="ai-settings-section">
         <h4>{$t('aiSettings.sections.prompt')}</h4>
@@ -208,3 +245,11 @@
     </div>
   </div>
 </div>
+
+<style>
+  .ai-test-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .ai-test-result { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border, #2a2f3a); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+  .ai-test-result.ok { border-color: #2f9e6b; }
+  .ai-test-result.failed { border-color: #d0584f; }
+  .ai-test-error { white-space: pre-wrap; }
+</style>

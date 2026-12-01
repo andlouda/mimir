@@ -391,6 +391,8 @@ export function UnlockSecrets(arg1:string):Promise<void>;
 
 export function UnlockSecretsFIDO(arg1:string):Promise<void>;
 
+export function TestAISettingsJSON(arg1:string):Promise<string>;
+
 export function UpdateAISettingsJSON(arg1:string):Promise<string>;
 
 export function UpdateAIToolFlowConfigJSON(arg1:string):Promise<string>;
