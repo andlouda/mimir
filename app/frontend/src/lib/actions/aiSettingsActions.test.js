@@ -21,6 +21,7 @@ import {
   saveAISettings,
   setDevOpsPrePromptExample,
   syncAIToolFlowListsFromConfig,
+  testAISettings,
 } from './aiSettingsActions.js';
 
 beforeEach(() => {
@@ -157,5 +158,26 @@ describe('ai settings actions', () => {
     expect(window.go.main.App.UpdateAIToolFlowConfigJSON).toHaveBeenCalled();
     expect(get(showAISettings)).toBe(false);
     expect(get(errorMessage)).toBe('');
+  });
+});
+
+describe('testAISettings', () => {
+  test('sends the dialog values and returns the backend result without saving', async () => {
+    window.go.main.App.TestAISettingsJSON = vi.fn().mockResolvedValue(JSON.stringify({ ok: true, durationMs: 12, reply: 'OK' }));
+    aiSettings.set({ ...defaultAISettings, provider: 'openai_compatible', model: 'qwen', baseUrl: 'http://gpu:8000/v1', apiKeyHeader: 'X-API-Key' });
+
+    const result = await testAISettings();
+
+    expect(result).toEqual({ ok: true, durationMs: 12, reply: 'OK' });
+    const sent = JSON.parse(window.go.main.App.TestAISettingsJSON.mock.calls[0][0]);
+    expect(sent.model).toBe('qwen');
+    expect(sent.apiKeyHeader).toBe('X-API-Key');
+    expect(window.go.main.App.UpdateAISettingsJSON).not.toHaveBeenCalled();
+  });
+
+  test('turns a thrown backend error and a missing method into a failed result', async () => {
+    expect(await testAISettings()).toEqual({ ok: false, error: 'unavailable' });
+    window.go.main.App.TestAISettingsJSON = vi.fn().mockRejectedValue(new Error('rate limited'));
+    expect(await testAISettings()).toEqual({ ok: false, error: 'rate limited' });
   });
 });

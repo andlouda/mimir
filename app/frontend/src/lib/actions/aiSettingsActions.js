@@ -12,7 +12,7 @@ import {
 import { errorMessage, showAIMenu } from '../stores/uiStore.js';
 import { aiPanelState } from '../stores/aiStore.js';
 import { activeTerminalId, terminals } from '../stores/terminalStore.js';
-import { backend as app } from '../backend.js';
+import { backend as app, optional } from '../backend.js';
 
 export function syncAIToolFlowListsFromConfig() {
   const config = get(aiToolFlowConfig);
@@ -151,6 +151,19 @@ export function applyAISettingsDefaults(provider) {
     model: !settings.model || otherModelDefaults.includes(settings.model) ? desc.defaultModel : settings.model,
     baseUrl: !settings.baseUrl || otherUrlDefaults.includes(settings.baseUrl) ? desc.defaultBaseUrl : settings.baseUrl,
   });
+}
+
+// testAISettings sends one fixed prompt with the values in the dialog, saved
+// or not, and returns what the backend reports. A failed test is a result
+// ({ ok: false, error }), never a thrown error, so the dialog can show it.
+export async function testAISettings() {
+  const call = optional('TestAISettingsJSON');
+  if (!call) return { ok: false, error: 'unavailable' };
+  try {
+    return JSON.parse(await call(JSON.stringify(get(aiSettings))));
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) };
+  }
 }
 
 export async function saveAISettings() {

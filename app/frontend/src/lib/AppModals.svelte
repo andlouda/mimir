@@ -22,7 +22,7 @@
   import { dotEnvViewerState, errorMessage, showTmuxSessions, transcriptViewerState } from './stores/uiStore.js';
   import { closeTmuxSessions } from './actions/tmuxSessionActions.js';
   import { runAggDownload } from './actions/aggActions.js';
-  import { applyAISettingsDefaults, clearAIApiKey, closeAISettings, getAIToolPromptPreview, saveAISettings, setDevOpsPrePromptExample } from './actions/aiSettingsActions.js';
+  import { applyAISettingsDefaults, clearAIApiKey, closeAISettings, getAIToolPromptPreview, saveAISettings, setDevOpsPrePromptExample, testAISettings } from './actions/aiSettingsActions.js';
   import { queueWorkflowFromCatalog } from './actions/navigationActions.js';
   import { persistTerminalState } from './actions/sessionActions.js';
   import { createSSHActions, loadSSHProfiles } from './actions/sshActions.js';
@@ -89,6 +89,7 @@
     {promptPreview}
     onClose={closeAISettings}
     onSave={saveAISettings}
+    onTest={testAISettings}
     onProviderChange={applyAISettingsDefaults}
     onUseDevOpsExample={setDevOpsPrePromptExample}
     onClearApiKey={clearAIApiKey}
