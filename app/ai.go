@@ -52,6 +52,12 @@ type AISettings struct {
 	// ClearAPIKey is a frontend-only request flag: when true, the stored key
 	// is removed. It is never persisted.
 	ClearAPIKey bool `json:"clearApiKey,omitempty"`
+	// APIKeyHeader names the request header that carries the key when a
+	// gateway in front of the model expects something other than the
+	// provider's own scheme, e.g. "X-API-Key". Empty keeps the default
+	// (Authorization: Bearer, x-api-key for Anthropic). With a name set the
+	// key is sent as that header's value, as is.
+	APIKeyHeader string `json:"apiKeyHeader,omitempty"`
 }
 
 // redactAISettings strips the secret from a settings value before it crosses
@@ -166,6 +172,11 @@ func normalizeAISettings(settings AISettings) AISettings {
 	settings.Model = strings.TrimSpace(settings.Model)
 	settings.BaseURL = strings.TrimSpace(settings.BaseURL)
 	settings.APIKey = strings.TrimSpace(settings.APIKey)
+	settings.APIKeyHeader = strings.TrimSpace(settings.APIKeyHeader)
+	if validateAPIKeyHeader(settings.APIKeyHeader) != nil {
+		// A hand-edited file must not turn into an arbitrary header.
+		settings.APIKeyHeader = ""
+	}
 
 	if settings.Provider == "" {
 		if envProvider := strings.TrimSpace(os.Getenv("AI_PROVIDER")); envProvider != "" {
@@ -774,6 +785,9 @@ func (a *App) UpdateAISettingsJSON(settingsJSON string) (string, error) {
 	if err := validateAIBaseURL(settings.BaseURL, strings.TrimSpace(settings.APIKey) != ""); err != nil {
 		return "", err
 	}
+	if err := validateAPIKeyHeader(strings.TrimSpace(settings.APIKeyHeader)); err != nil {
+		return "", err
+	}
 
 	saved, err := SaveAISettings(a.sshSecretStore, settings)
 	if err != nil {
@@ -821,14 +835,15 @@ func (a *App) callOpenAI(ctx context.Context, settings AISettings, input string)
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.BaseURL, bytes.NewReader(payload))
+	endpoint := resolveAIEndpoint(protocolOpenAIResponses, settings.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create AI request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+settings.APIKey)
+	setAIKeyHeader(req, settings, "Authorization", "Bearer ")
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aiHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("AI request failed: %w", err)
 	}
@@ -840,8 +855,8 @@ func (a *App) callOpenAI(ctx context.Context, settings AISettings, input string)
 	}
 
 	var parsed responsesResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", fmt.Errorf("failed to decode AI response: %w", err)
+	if err := decodeAIResponse(resp, endpoint, body, &parsed); err != nil {
+		return "", err
 	}
 
 	if resp.StatusCode >= 400 {
@@ -880,16 +895,15 @@ func (a *App) callOllama(ctx context.Context, settings AISettings, input string)
 	ctx, cancel := context.WithTimeout(ctx, 300*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.BaseURL, bytes.NewReader(payload))
+	endpoint := resolveAIEndpoint(protocolOllamaChat, settings.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create Ollama request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if key := strings.TrimSpace(settings.APIKey); key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
-	}
+	setAIKeyHeader(req, settings, "Authorization", "Bearer ")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aiHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("Ollama request failed: %w", err)
 	}
@@ -901,8 +915,8 @@ func (a *App) callOllama(ctx context.Context, settings AISettings, input string)
 	}
 
 	var parsed ollamaChatResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", fmt.Errorf("failed to decode Ollama response: %w", err)
+	if err := decodeAIResponse(resp, endpoint, body, &parsed); err != nil {
+		return "", err
 	}
 
 	if resp.StatusCode >= 400 {

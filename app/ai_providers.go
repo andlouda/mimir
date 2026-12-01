@@ -184,15 +184,16 @@ func (a *App) callAnthropic(ctx context.Context, settings AISettings, input stri
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.BaseURL, bytes.NewReader(payload))
+	endpoint := resolveAIEndpoint(protocolAnthropicMsgs, settings.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create Anthropic request: %w", err)
 	}
-	req.Header.Set("x-api-key", settings.APIKey)
+	setAIKeyHeader(req, settings, "x-api-key", "")
 	req.Header.Set("anthropic-version", anthropicVersionHeader)
 	req.Header.Set("content-type", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aiHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("Anthropic request failed: %w", err)
 	}
@@ -204,8 +205,8 @@ func (a *App) callAnthropic(ctx context.Context, settings AISettings, input stri
 	}
 
 	var parsed anthropicResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", fmt.Errorf("failed to decode Anthropic response: %w", err)
+	if err := decodeAIResponse(resp, endpoint, body, &parsed); err != nil {
+		return "", err
 	}
 
 	if resp.StatusCode >= 400 {
@@ -267,16 +268,15 @@ func (a *App) callOpenAIChatCompletions(ctx context.Context, settings AISettings
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.BaseURL, bytes.NewReader(payload))
+	endpoint := resolveAIEndpoint(protocolOpenAIChat, settings.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create chat request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if key := strings.TrimSpace(settings.APIKey); key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
-	}
+	setAIKeyHeader(req, settings, "Authorization", "Bearer ")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aiHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("chat request failed: %w", err)
 	}
@@ -288,8 +288,8 @@ func (a *App) callOpenAIChatCompletions(ctx context.Context, settings AISettings
 	}
 
 	var parsed chatCompletionsResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", fmt.Errorf("failed to decode chat response: %w", err)
+	if err := decodeAIResponse(resp, endpoint, body, &parsed); err != nil {
+		return "", err
 	}
 
 	if resp.StatusCode >= 400 {

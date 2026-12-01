@@ -57,10 +57,13 @@ func main() {
 	}
 
 	// Create application with options
+	maxW, maxH := windowMaxSize(runtime.GOOS)
 	err := wails.Run(&options.App{
-		Title:  "mimir",
-		Width:  1228,
-		Height: 922,
+		Title:     "mimir",
+		Width:     1228,
+		Height:    922,
+		MaxWidth:  maxW,
+		MaxHeight: maxH,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 			// Pane background images from the config dir (app_backgrounds.go).
@@ -118,4 +121,17 @@ func linuxGPUPolicy(policy string) linux.WebviewGpuPolicy {
 	default:
 		return linux.WebviewGpuPolicyNever
 	}
+}
+
+// windowMaxSize is the size limit handed to Wails. Left at 0, Wails on
+// Linux takes the limit from the monitor the window starts on and never
+// updates it, so on a larger second monitor the window cannot be maximised
+// or made full-screen beyond the size of the first. An explicit limit
+// above any monitor removes that cap; the other platforms have no such
+// default and keep 0 (no limit).
+func windowMaxSize(goos string) (width, height int) {
+	if goos == "linux" {
+		return 32767, 32767
+	}
+	return 0, 0
 }

@@ -9,6 +9,8 @@ export const defaultAISettings = {
   apiKey: '',
   hasApiKey: false,
   clearApiKey: false,
+  // Header that carries the key; empty = the provider's own scheme.
+  apiKeyHeader: '',
 };
 
 export const defaultAIToolFlowConfig = {

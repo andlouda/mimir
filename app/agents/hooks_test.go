@@ -297,3 +297,24 @@ func TestScanHookEventsCachedReadsOnlyNewFiles(t *testing.T) {
 		t.Fatalf("after removal: %d events, %d cached; want 2, 2", len(got), len(cache.entries))
 	}
 }
+
+func TestLocalHookCommandsListsOnlyExecFormPrograms(t *testing.T) {
+	local, err := InstallClaudeHook(nil, "/opt/mimir/mimir", []string{"--agent-hook"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := LocalHookCommands(local); len(got) != 1 || got[0] != "/opt/mimir/mimir" {
+		t.Fatalf("want the one program once, got %v", got)
+	}
+	remote, err := InstallClaudeHook(nil, RemoteHookCommand(), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := LocalHookCommands(remote); len(got) != 0 {
+		t.Fatalf("the shell one-liner is not a program path, got %v", got)
+	}
+	foreign := []byte(`{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"/usr/bin/other"}]}]}}`)
+	if got := LocalHookCommands(foreign); len(got) != 0 {
+		t.Fatalf("foreign hooks must not be listed, got %v", got)
+	}
+}
