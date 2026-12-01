@@ -133,3 +133,59 @@ func TestRedirectIsReportedNotFollowedAsGET(t *testing.T) {
 		t.Fatalf("last request was %q", last)
 	}
 }
+
+func TestAPIKeyHeaderIsConfigurable(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"pong"}}]}`))
+	}))
+	defer srv.Close()
+	a := &App{}
+	base := AISettings{BaseURL: srv.URL + "/v1/chat/completions", Model: "m", APIKey: "sk-1"}
+
+	if _, err := a.callOpenAIChatCompletions(context.Background(), base, "ping"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("Authorization") != "Bearer sk-1" || got.Get("X-API-Key") != "" {
+		t.Fatalf("default must be a bearer token: %v", got)
+	}
+
+	custom := base
+	custom.APIKeyHeader = "X-API-Key"
+	if _, err := a.callOpenAIChatCompletions(context.Background(), custom, "ping"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("X-API-Key") != "sk-1" || got.Get("Authorization") != "" {
+		t.Fatalf("custom header must carry the bare key and replace the default: %v", got)
+	}
+
+	noKey := custom
+	noKey.APIKey = ""
+	if _, err := a.callOpenAIChatCompletions(context.Background(), noKey, "ping"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("X-API-Key") != "" || got.Get("Authorization") != "" {
+		t.Fatalf("no key, no header: %v", got)
+	}
+}
+
+func TestAPIKeyHeaderNameIsValidated(t *testing.T) {
+	for _, ok := range []string{"", "X-API-Key", "api-key", "Authorization", "x_api_key", "Ocp-Apim-Subscription-Key"} {
+		if err := validateAPIKeyHeader(ok); err != nil {
+			t.Errorf("%q rejected: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"Host", "content-type", "X Key", "X-Key: v", "X-Key\r\nEvil", "Schlüssel", strings.Repeat("a", 65)} {
+		if err := validateAPIKeyHeader(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if got := normalizeAISettings(AISettings{APIKeyHeader: "  X-API-Key "}).APIKeyHeader; got != "X-API-Key" {
+		t.Errorf("name not trimmed: %q", got)
+	}
+	if got := normalizeAISettings(AISettings{APIKeyHeader: "Host"}).APIKeyHeader; got != "" {
+		t.Errorf("reserved name from a file must be dropped, got %q", got)
+	}
+}

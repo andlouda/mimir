@@ -120,3 +120,47 @@ func checkAIRedirect(req *http.Request, via []*http.Request) error {
 	}
 	return errors.New("the AI endpoint redirects to " + req.URL.Redacted() + " (status " + fmt.Sprint(status) + "); enter that address as the endpoint")
 }
+
+// reservedKeyHeaders must not be chosen as the key header: they belong to
+// the transport or to the request Mimir builds.
+var reservedKeyHeaders = map[string]bool{
+	"host": true, "content-type": true, "content-length": true, "transfer-encoding": true,
+	"connection": true, "upgrade": true, "te": true, "trailer": true, "expect": true,
+	"accept-encoding": true, "user-agent": true, "anthropic-version": true,
+}
+
+// validateAPIKeyHeader accepts an empty name (provider default) or a plain
+// header name: letters, digits, "-" and "_", at most 64 characters.
+func validateAPIKeyHeader(name string) error {
+	if name == "" {
+		return nil
+	}
+	if len(name) > 64 {
+		return fmt.Errorf("API key header name is too long")
+	}
+	for _, r := range name {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_'
+		if !ok {
+			return fmt.Errorf("API key header %q may only contain letters, digits, - and _", name)
+		}
+	}
+	if reservedKeyHeaders[strings.ToLower(name)] {
+		return fmt.Errorf("API key header %q is reserved", name)
+	}
+	return nil
+}
+
+// setAIKeyHeader puts the API key on a request: in the configured header as
+// is, otherwise in the provider's default header with its prefix. Without a
+// key nothing is set.
+func setAIKeyHeader(req *http.Request, settings AISettings, defaultHeader, defaultPrefix string) {
+	key := strings.TrimSpace(settings.APIKey)
+	if key == "" {
+		return
+	}
+	if name := strings.TrimSpace(settings.APIKeyHeader); name != "" && validateAPIKeyHeader(name) == nil {
+		req.Header.Set(name, key)
+		return
+	}
+	req.Header.Set(defaultHeader, defaultPrefix+key)
+}

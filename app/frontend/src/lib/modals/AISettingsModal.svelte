@@ -81,6 +81,11 @@
             <span class="field-hint">{$t('aiSettings.apiKeyWillBeCleared')}</span>
           {/if}
         </label>
+        <label class="template-prompt-field">
+          <span>{$t('aiSettings.apiKeyHeader')} {$t('aiSettings.optional')}</span>
+          <input type="text" autocomplete="off" spellcheck="false" bind:value={settings.apiKeyHeader} placeholder={$t('aiSettings.apiKeyHeaderPlaceholder')} />
+          <span class="field-hint">{$t('aiSettings.apiKeyHeaderHint')}</span>
+        </label>
       {/if}
       <div class="ai-settings-section">
         <h4>{$t('aiSettings.sections.prompt')}</h4>

@@ -189,7 +189,7 @@ func (a *App) callAnthropic(ctx context.Context, settings AISettings, input stri
 	if err != nil {
 		return "", fmt.Errorf("failed to create Anthropic request: %w", err)
 	}
-	req.Header.Set("x-api-key", settings.APIKey)
+	setAIKeyHeader(req, settings, "x-api-key", "")
 	req.Header.Set("anthropic-version", anthropicVersionHeader)
 	req.Header.Set("content-type", "application/json")
 
@@ -274,9 +274,7 @@ func (a *App) callOpenAIChatCompletions(ctx context.Context, settings AISettings
 		return "", fmt.Errorf("failed to create chat request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if key := strings.TrimSpace(settings.APIKey); key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
-	}
+	setAIKeyHeader(req, settings, "Authorization", "Bearer ")
 
 	resp, err := aiHTTPClient.Do(req)
 	if err != nil {
