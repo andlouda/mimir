@@ -128,3 +128,93 @@ func TestAITestReportsFailuresAsResult(t *testing.T) {
 		t.Fatalf("missing model must be reported: %+v", res)
 	}
 }
+
+func TestAIModelsURL(t *testing.T) {
+	cases := []struct{ protocol, endpoint, want string }{
+		{protocolOpenAIChat, "https://gw.example/v1/chat/completions", "https://gw.example/v1/models"},
+		{protocolOpenAIChat, "https://gw.example/llm/v1/chat/completions?x=1", "https://gw.example/llm/v1/models"},
+		{protocolOpenAIResponses, "https://api.openai.com/v1/responses", "https://api.openai.com/v1/models"},
+		{protocolAnthropicMsgs, "https://api.anthropic.com/v1/messages", "https://api.anthropic.com/v1/models"},
+		{protocolOllamaChat, "http://localhost:11434/api/chat", "http://localhost:11434/api/tags"},
+		{protocolOpenAIChat, "https://gw.example/custom/path", ""},
+		{protocolOpenAIChat, "not a url", ""},
+	}
+	for _, c := range cases {
+		if got := aiModelsURL(c.protocol, c.endpoint); got != c.want {
+			t.Errorf("%s %q: got %q, want %q", c.protocol, c.endpoint, got, c.want)
+		}
+	}
+}
+
+func TestAITestListsModelsEvenWithoutAChosenModel(t *testing.T) {
+	var listHeader http.Header
+	var posts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			listHeader = r.Header.Clone()
+			_, _ = w.Write([]byte(`{"data":[{"id":"qwen3"},{"id":"llama3.3"},{"id":"qwen3"},{"id":"bad\nname"},{"id":""}]}`))
+			return
+		}
+		posts++
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}]}`))
+	}))
+	defer srv.Close()
+	a := &App{ctx: context.Background()}
+
+	res := runAITest(t, a, map[string]any{"provider": aiProviderOpenAICompatible, "model": "", "baseUrl": srv.URL + "/v1", "apiKey": "k", "apiKeyHeader": "X-API-Key"})
+	if res.OK || posts != 0 {
+		t.Fatalf("without a model nothing is posted: %+v", res)
+	}
+	if strings.Join(res.Models, ",") != "llama3.3,qwen3" {
+		t.Fatalf("models: %v", res.Models)
+	}
+	if listHeader.Get("X-API-Key") != "k" {
+		t.Fatalf("the list request must carry the key the same way: %v", listHeader)
+	}
+
+	res = runAITest(t, a, map[string]any{"provider": aiProviderOpenAICompatible, "model": "qwen3", "baseUrl": srv.URL + "/v1"})
+	if !res.OK || res.ModelUnknown || len(res.Models) != 2 {
+		t.Fatalf("listed model: %+v", res)
+	}
+	res = runAITest(t, a, map[string]any{"provider": aiProviderOpenAICompatible, "model": "typo", "baseUrl": srv.URL + "/v1"})
+	if !res.ModelUnknown {
+		t.Fatalf("a model missing from the list must be flagged: %+v", res)
+	}
+}
+
+func TestAITestSurvivesAMissingModelList(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("<html>nope</html>"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"OK"}}]}`))
+	}))
+	defer srv.Close()
+	a := &App{ctx: context.Background()}
+	res := runAITest(t, a, map[string]any{"provider": aiProviderOpenAICompatible, "model": "m", "baseUrl": srv.URL + "/v1"})
+	if !res.OK || res.ModelsError == "" || len(res.Models) != 0 || res.ModelUnknown {
+		t.Fatalf("a missing list must not fail the test: %+v", res)
+	}
+}
+
+func TestOllamaModelListShape(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/tags" {
+			_, _ = w.Write([]byte(`{"models":[{"name":"gemma3:4b"},{"name":"qwen3:8b"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"message":{"content":"OK"}}`))
+	}))
+	defer srv.Close()
+	a := &App{ctx: context.Background()}
+	models, err := a.listAIModels(AISettings{Provider: aiProviderOllama, BaseURL: srv.URL})
+	if err != nil || strings.Join(models, ",") != "gemma3:4b,qwen3:8b" {
+		t.Fatalf("got %v, %v", models, err)
+	}
+}
