@@ -25,6 +25,14 @@
   $: testKey = JSON.stringify([settings.provider, settings.model, settings.baseUrl, settings.apiKey, settings.apiKeyHeader, settings.clearApiKey]);
   $: if (testResult && testKey !== testedWith) testResult = null;
 
+  // The model names the server offered at the last test. They belong to a
+  // server, not to the chosen model: picking one keeps the list, another
+  // provider or address drops it.
+  let models = [];
+  let modelsFor = '';
+  $: serverKey = JSON.stringify([settings.provider, settings.baseUrl]);
+  $: if (models.length && serverKey !== modelsFor) models = [];
+
   async function runTest() {
     if (!onTest || testing) return;
     testing = true;
@@ -34,6 +42,10 @@
     testing = false;
     testedWith = key;
     testResult = result;
+    if (Array.isArray(result?.models) && result.models.length) {
+      models = result.models;
+      modelsFor = serverKey;
+    }
   }
 
   $: currentProvider = providers.find((p) => p.id === settings.provider) || null;
@@ -78,6 +90,21 @@
       <label class="template-prompt-field">
         <span>{$t('aiSettings.model')}</span>
         <input type="text" bind:value={settings.model} placeholder={modelPlaceholder} />
+        {#if models.length}
+          <select
+            class="ai-model-select"
+            aria-label={$t('aiSettings.modelsAvailable', { n: models.length })}
+            value={models.includes(settings.model) ? settings.model : ''}
+            on:change={(e) => { if (e.target.value) settings.model = e.target.value; }}
+          >
+            <option value="">{$t('aiSettings.modelsAvailable', { n: models.length })}</option>
+            {#each models as m (m)}
+              <option value={m}>{m}</option>
+            {/each}
+          </select>
+        {:else if onTest}
+          <span class="field-hint">{$t('aiSettings.modelsHint')}</span>
+        {/if}
       </label>
       <label class="template-prompt-field">
         <span>{$t('aiSettings.apiUrl')}</span>
@@ -118,6 +145,9 @@
               <strong>{testResult.ok ? $t('aiSettings.testOk', { ms: testResult.durationMs }) : $t('aiSettings.testFailed')}</strong>
               {#if testResult.ok && testResult.reply}<div>{$t('aiSettings.testReply')}: {testResult.reply}</div>{/if}
               {#if !testResult.ok && testResult.error}<div class="ai-test-error">{testResult.error === 'unavailable' ? $t('aiSettings.testUnavailable') : testResult.error}</div>{/if}
+              {#if testResult.modelUnknown}<div>{$t('aiSettings.modelUnknown', { model: testResult.model })}</div>{/if}
+              {#if !testResult.model && models.length}<div>{$t('aiSettings.modelsPick', { n: models.length })}</div>{/if}
+              {#if testResult.modelsError && testResult.endpoint}<div>{$t('aiSettings.modelsUnavailable')}</div>{/if}
               {#if testResult.endpoint}<div>{$t('aiSettings.testEndpoint')}: <code>{testResult.endpoint}</code></div>{/if}
               {#if testResult.endpoint}<div>{$t('aiSettings.testKey')}: {testResult.keySent ? testResult.keyHeader : $t('aiSettings.testNoKey')}</div>{/if}
             </div>
@@ -252,4 +282,5 @@
   .ai-test-result.ok { border-color: #2f9e6b; }
   .ai-test-result.failed { border-color: #d0584f; }
   .ai-test-error { white-space: pre-wrap; }
+  .ai-model-select { margin-top: 6px; width: 100%; }
 </style>

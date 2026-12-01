@@ -24,6 +24,14 @@ type aiTestResult struct {
 	DurationMs int64  `json:"durationMs"`
 	Reply      string `json:"reply,omitempty"`
 	Error      string `json:"error,omitempty"`
+	// Models are the names the server offers, for the dialog's selection.
+	// The list is asked for first and is there even when the test itself
+	// fails, e.g. because no model is chosen yet. ModelsError says why a
+	// list is missing; it does not make the test fail.
+	Models      []string `json:"models,omitempty"`
+	ModelsError string   `json:"modelsError,omitempty"`
+	// ModelUnknown: the server has a list and the chosen model is not on it.
+	ModelUnknown bool `json:"modelUnknown,omitempty"`
 }
 
 // TestAISettingsJSON sends one fixed prompt with the settings as they stand
@@ -79,8 +87,22 @@ func (a *App) TestAISettingsJSON(settingsJSON string) (string, error) {
 	if err := validateAIBaseURL(settings.BaseURL, result.KeySent); err != nil {
 		return fail(err)
 	}
+	if models, err := a.listAIModels(settings); err != nil {
+		result.ModelsError = err.Error()
+	} else {
+		result.Models = models
+	}
 	if strings.TrimSpace(settings.Model) == "" {
 		return fail(fmt.Errorf("no model name is set"))
+	}
+	if len(result.Models) > 0 {
+		result.ModelUnknown = true
+		for _, m := range result.Models {
+			if m == settings.Model {
+				result.ModelUnknown = false
+				break
+			}
+		}
 	}
 
 	started := time.Now()
