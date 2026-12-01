@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"mimir/agents"
+	"mimir/appdir"
 )
 
 // Claude Code approval hook (see agents/hooks.go). This file has the two
@@ -246,6 +247,21 @@ func hookCommandFor(source string) (command string, args []string, err error) {
 	return agents.RemoteHookCommand(), nil, nil
 }
 
+// hookProgramMissing reports whether one of Mimir's local hooks runs a
+// program that does not exist. Only a definite "not found" counts; a path
+// that cannot be checked is left alone.
+func hookProgramMissing(settings []byte) bool {
+	for _, cmd := range agents.LocalHookCommands(settings) {
+		if !filepath.IsAbs(cmd) {
+			continue
+		}
+		if _, err := os.Stat(cmd); err != nil && os.IsNotExist(err) {
+			return true
+		}
+	}
+	return false
+}
+
 func readSettings(fs agents.FS, file string) ([]byte, error) {
 	data, err := fs.ReadHead(file, 4*1024*1024)
 	if err != nil {
@@ -308,7 +324,7 @@ func (a *Service) hookStatusFrom(source string, fs hookFS, home string, cleanup 
 	status.Installed = agents.HasClaudeHook(data)
 	status.ToolEventsWanted = a.hookToolEventsWanted()
 	status.ToolEvents = agents.HasToolHooks(data)
-	status.Outdated = status.Installed && !agents.HookUpToDate(data, status.ToolEventsWanted)
+	status.Outdated = status.Installed && (!agents.HookUpToDate(data, status.ToolEventsWanted) || (source == "local" && hookProgramMissing(data)))
 	if cmd, args, err := hookCommandFor(source); err == nil {
 		status.Command = strings.TrimSpace(cmd + " " + strings.Join(args, " "))
 	}
@@ -346,6 +362,15 @@ func (a *Service) UpgradeOutdatedHooks() {
 		}
 		data, rerr := readSettings(fs, claudeSettingsPath(fs, home))
 		outdated := rerr == nil && agents.HasClaudeHook(data) && !agents.HookUpToDate(data, wanted)
+		// A hook that points at a Mimir binary which is gone (moved,
+		// deleted, unpacked elsewhere) fails on every event in every
+		// Claude Code session. The installed app repairs it; a build with
+		// its own MIMIR_HOME must not point the user's Claude Code at
+		// itself.
+		if rerr == nil && !outdated && source == "local" && !appdir.Custom() && hookProgramMissing(data) {
+			outdated = true
+			log.Printf("claude hook points at a program that no longer exists; pointing it at this Mimir")
+		}
 		cleanup()
 		if !outdated {
 			continue

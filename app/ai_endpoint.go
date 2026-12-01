@@ -1,0 +1,97 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// The configured address of an AI provider is the full endpoint, but people
+// paste what other tools call the "base URL": http://host:8000 or
+// http://host:8000/v1. Posting there reaches whatever sits at that path,
+// usually a web page of a proxy or UI, and the JSON decoder then reports
+// "invalid character '<'". Two deterministic helpers deal with that: the
+// address is completed when it is unmistakably a base URL, and an answer
+// that is not JSON is reported as what it is.
+
+// endpointSuffix is the path of each protocol below the API root, split into
+// the version prefix and the method.
+func endpointSuffix(protocol string) (prefix, method string) {
+	switch protocol {
+	case protocolOpenAIChat:
+		return "/v1", "/chat/completions"
+	case protocolOpenAIResponses:
+		return "/v1", "/responses"
+	case protocolAnthropicMsgs:
+		return "/v1", "/messages"
+	case protocolOllamaChat:
+		return "/api", "/chat"
+	}
+	return "", ""
+}
+
+// resolveAIEndpoint completes a base URL to the protocol's endpoint. Only
+// two shapes are touched: no path at all, and a path that ends in the
+// version prefix (/v1, /api, also below a proxy prefix such as /llm/v1).
+// Every other path is taken as written.
+func resolveAIEndpoint(protocol, raw string) string {
+	prefix, method := endpointSuffix(protocol)
+	if prefix == "" {
+		return raw
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	path := strings.TrimRight(u.Path, "/")
+	switch {
+	case path == "":
+		u.Path = prefix + method
+	case strings.HasSuffix(path, prefix):
+		u.Path = path + method
+	default:
+		return raw
+	}
+	u.RawPath = ""
+	return u.String()
+}
+
+// decodeAIResponse parses a provider answer into out. An answer that is not
+// JSON names the status, the address and the start of the body instead of a
+// decoder position, with a hint when it is a web page.
+func decodeAIResponse(resp *http.Response, endpoint string, body []byte, out any) error {
+	err := json.Unmarshal(body, out)
+	if err == nil {
+		return nil
+	}
+	status := 0
+	contentType := ""
+	if resp != nil {
+		status = resp.StatusCode
+		contentType = resp.Header.Get("Content-Type")
+	}
+	trimmed := strings.TrimSpace(string(body))
+	if trimmed == "" {
+		return fmt.Errorf("the AI endpoint %s answered with status %d and an empty body", endpoint, status)
+	}
+	if strings.HasPrefix(trimmed, "<") || strings.Contains(strings.ToLower(contentType), "html") {
+		return fmt.Errorf("the AI endpoint %s answered with a web page instead of JSON (status %d): %q. The address must be the full API endpoint, for an OpenAI-compatible server (vLLM, LM Studio) http://host:port/v1/chat/completions with the provider \"OpenAI-compatible\"; a proxy or login page in front of the server gives the same picture", endpoint, status, bodyExcerpt(trimmed))
+	}
+	return fmt.Errorf("the AI endpoint %s did not answer with JSON (status %d): %q", endpoint, status, bodyExcerpt(trimmed))
+}
+
+// bodyExcerpt is the start of a body on one line.
+func bodyExcerpt(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	const max = 160
+	if len(s) > max {
+		cut := max
+		for cut > 0 && s[cut]&0xC0 == 0x80 {
+			cut--
+		}
+		s = s[:cut] + "…"
+	}
+	return s
+}

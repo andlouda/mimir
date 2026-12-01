@@ -821,7 +821,8 @@ func (a *App) callOpenAI(ctx context.Context, settings AISettings, input string)
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.BaseURL, bytes.NewReader(payload))
+	endpoint := resolveAIEndpoint(protocolOpenAIResponses, settings.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create AI request: %w", err)
 	}
@@ -840,8 +841,8 @@ func (a *App) callOpenAI(ctx context.Context, settings AISettings, input string)
 	}
 
 	var parsed responsesResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", fmt.Errorf("failed to decode AI response: %w", err)
+	if err := decodeAIResponse(resp, endpoint, body, &parsed); err != nil {
+		return "", err
 	}
 
 	if resp.StatusCode >= 400 {
@@ -880,7 +881,8 @@ func (a *App) callOllama(ctx context.Context, settings AISettings, input string)
 	ctx, cancel := context.WithTimeout(ctx, 300*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.BaseURL, bytes.NewReader(payload))
+	endpoint := resolveAIEndpoint(protocolOllamaChat, settings.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create Ollama request: %w", err)
 	}
@@ -901,8 +903,8 @@ func (a *App) callOllama(ctx context.Context, settings AISettings, input string)
 	}
 
 	var parsed ollamaChatResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", fmt.Errorf("failed to decode Ollama response: %w", err)
+	if err := decodeAIResponse(resp, endpoint, body, &parsed); err != nil {
+		return "", err
 	}
 
 	if resp.StatusCode >= 400 {

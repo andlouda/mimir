@@ -437,6 +437,48 @@ func HasToolHooks(settings []byte) bool {
 	return hasMimirHookFor(settings, "PreToolUse")
 }
 
+// LocalHookCommands lists the programs Mimir's exec-form hooks run (the
+// entries with "--agent-hook"), each once. The shell one-liner of WSL/SSH
+// hosts is not a program path and is left out. The caller checks whether
+// the programs still exist: a Mimir binary that was moved or deleted after
+// the install leaves hooks that fail on every event.
+func LocalHookCommands(settings []byte) []string {
+	doc, err := parseSettings(settings)
+	if err != nil {
+		return nil
+	}
+	hooks, _ := doc["hooks"].(map[string]any)
+	seen := map[string]bool{}
+	var out []string
+	for _, event := range hookEventNames() {
+		raw, ok := hooks[event]
+		if !ok {
+			continue
+		}
+		var entries []hookEntry
+		b, _ := json.Marshal(raw)
+		_ = json.Unmarshal(b, &entries)
+		for _, e := range entries {
+			for _, h := range e.Hooks {
+				cmd, _ := h["command"].(string)
+				args, _ := h["args"].([]any)
+				execForm := false
+				for _, a := range args {
+					if s, ok := a.(string); ok && s == "--agent-hook" {
+						execForm = true
+					}
+				}
+				if !execForm || cmd == "" || seen[cmd] {
+					continue
+				}
+				seen[cmd] = true
+				out = append(out, cmd)
+			}
+		}
+	}
+	return out
+}
+
 func hasMimirHookFor(settings []byte, event string) bool {
 	doc, err := parseSettings(settings)
 	if err != nil {

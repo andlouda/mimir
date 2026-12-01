@@ -73,3 +73,29 @@ func TestRunAgentHookModeCompactsLargeToolEvents(t *testing.T) {
 		t.Fatalf("stored event must be compact, is %d bytes", info.Size())
 	}
 }
+
+func TestHookProgramMissingOnlyForAbsentPrograms(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "mimir-present")
+	if err := os.WriteFile(present, []byte("x"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := agents.InstallClaudeHook(nil, present, []string{"--agent-hook"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hookProgramMissing(ok) {
+		t.Fatalf("existing program reported missing")
+	}
+	gone, err := agents.InstallClaudeHook(nil, filepath.Join(dir, "moved-away", "mimir"), []string{"--agent-hook"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hookProgramMissing(gone) {
+		t.Fatalf("deleted program not noticed")
+	}
+	remote, _ := agents.InstallClaudeHook(nil, agents.RemoteHookCommand(), nil, true)
+	if hookProgramMissing(remote) || hookProgramMissing(nil) {
+		t.Fatalf("shell one-liner or empty settings must not count as missing")
+	}
+}

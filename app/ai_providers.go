@@ -184,7 +184,8 @@ func (a *App) callAnthropic(ctx context.Context, settings AISettings, input stri
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.BaseURL, bytes.NewReader(payload))
+	endpoint := resolveAIEndpoint(protocolAnthropicMsgs, settings.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create Anthropic request: %w", err)
 	}
@@ -204,8 +205,8 @@ func (a *App) callAnthropic(ctx context.Context, settings AISettings, input stri
 	}
 
 	var parsed anthropicResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", fmt.Errorf("failed to decode Anthropic response: %w", err)
+	if err := decodeAIResponse(resp, endpoint, body, &parsed); err != nil {
+		return "", err
 	}
 
 	if resp.StatusCode >= 400 {
@@ -267,7 +268,8 @@ func (a *App) callOpenAIChatCompletions(ctx context.Context, settings AISettings
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, settings.BaseURL, bytes.NewReader(payload))
+	endpoint := resolveAIEndpoint(protocolOpenAIChat, settings.BaseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", fmt.Errorf("failed to create chat request: %w", err)
 	}
@@ -288,8 +290,8 @@ func (a *App) callOpenAIChatCompletions(ctx context.Context, settings AISettings
 	}
 
 	var parsed chatCompletionsResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", fmt.Errorf("failed to decode chat response: %w", err)
+	if err := decodeAIResponse(resp, endpoint, body, &parsed); err != nil {
+		return "", err
 	}
 
 	if resp.StatusCode >= 400 {
